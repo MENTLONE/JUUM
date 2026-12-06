@@ -343,7 +343,22 @@ setSwitch("reverbEnabled","reverbEnabled",on=>{if(wetGain&&audioCtx)wetGain.gain
 setSwitch("delayEnabled","delayEnabled",on=>{if(delayWet&&audioCtx)delayWet.gain.setTargetAtTime(on?state.delay:0,audioCtx.currentTime,.03)});
 setSwitch("chorusEnabled","chorusEnabled",on=>{if(chorusWet&&audioCtx)chorusWet.gain.setTargetAtTime(on?state.chorus:0,audioCtx.currentTime,.03)});
 setSwitch("phaseBloomEnabled","phaseBloomEnabled",on=>{if(phaseBloomWet&&audioCtx)phaseBloomWet.gain.setTargetAtTime(on?state.phaseBloom:0,audioCtx.currentTime,.03)});
-$("testTone").addEventListener("click",()=>{initAudio();if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume();const key=noteOn(69,.8);$("quickStatus").textContent="TEST TONE · A4";setTimeout(()=>{if(key)noteOff(key);$("quickStatus").textContent="READY · tap the strumplate to play"},850)});
+$("testTone").addEventListener("click",async()=>{
+ $("quickStatus").textContent="STARTING AUDIO…";
+ try{
+  initAudio();
+  if(!audioCtx)throw new Error("Web Audio is unavailable in this browser");
+  if(audioCtx.state!=="running")await audioCtx.resume();
+  if(audioCtx.state!=="running")throw new Error("Browser did not allow audio playback");
+  const key=noteOn(69,.8);
+  $("quickStatus").textContent="TEST TONE · A4";
+  setTimeout(()=>{if(key)noteOff(key);$("quickStatus").textContent="READY · tap the strumplate to play"},850);
+ }catch(err){
+  console.error("JUUM audio start failed:",err);
+  $("quickStatus").textContent="AUDIO ERROR · "+(err.message||"Check browser audio permissions");
+  $("audioStatus").textContent="Audio engine: "+(err.message||"start failed");
+ }
+});
 $("makeNoise").addEventListener("click",()=>{initAudio();if(!audioCtx)return;const n=audioCtx.createBufferSource(),b=audioCtx.createBuffer(1,audioCtx.sampleRate*.65,audioCtx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);const g=audioCtx.createGain();g.gain.value=.25;n.buffer=b;n.connect(g);g.connect(masterGain);n.start();$("quickStatus").textContent="NOISE BURST";setTimeout(()=>$("quickStatus").textContent="READY · tap the strumplate to play",700)});
 document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();state.playing?stopClock():startClock()}});
 })();
