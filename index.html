@@ -89,15 +89,18 @@ button,input,select{font:inherit}button{color:var(--text);background:linear-grad
     </div>
     <section class="panel">
       <h2 class="section-title">MIDI / Clock</h2>
-      <div class="small-label"><span class="led" id="midiLed"></span><span id="midiStatus">USB MIDI: not connected</span></div>
+      <div class="small-label"><span class="led" id="midiLed"></span><span id="midiStatus">MIDI: not connected</span></div>
+      <div class="row" style="margin-top:8px"><label class="small-label" for="midiInputSelect">MIDI IN</label><select id="midiInputSelect" style="flex:1;min-width:130px"><option value="">Select input…</option></select></div>
+      <div class="row" style="margin-top:6px"><label class="small-label" for="midiOutputSelect">MIDI OUT</label><select id="midiOutputSelect" style="flex:1;min-width:130px"><option value="">Select output…</option></select></div>
       <div class="bpm"><input id="bpm" type="number" min="30" max="300" value="120" aria-label="Tempo BPM" style="width:100%;font-size:28px;text-align:center"></div>
-      <div class="row transport"><button id="playBtn" title="Start MIDI clock">▶</button><button id="stopBtn" title="Stop MIDI clock">■</button><button id="midiConnect" title="Connect Web MIDI">MIDI</button></div>
+      <div class="row transport"><button id="playBtn" title="Start outgoing MIDI clock">▶</button><button id="stopBtn" title="Stop outgoing MIDI clock">■</button><button id="midiConnect" title="Connect Web MIDI">CONNECT MIDI</button></div>
       <div class="meter"><span id="clockMeter"></span></div>
       <div class="toggle"><span>Send MIDI clock</span><button class="switch on" id="sendClock" aria-label="Toggle send MIDI clock"></button></div>
+      <div class="toggle"><span>Receive MIDI clock</span><button class="switch" id="receiveClock" aria-label="Toggle receive MIDI clock"></button></div>
+      <div class="toggle"><span>Receive MIDI notes (JUUM synth)</span><button class="switch" id="receiveNotes" aria-label="Toggle receive MIDI notes"></button></div>
       <div class="toggle"><span>MIDI Thru notes</span><button class="switch" id="midiThru" aria-label="Toggle MIDI thru"></button></div>
-      <div class="toggle"><span>Receive clock</span><button class="switch" id="receiveClock" aria-label="Toggle receive MIDI clock"></button></div>
-      <div class="toggle"><span>Send notes</span><button class="switch on" id="sendNotes" aria-label="Toggle send MIDI notes"></button></div>
-      <div class="micro">Web MIDI requires a supported browser and usually HTTPS or localhost. MIDI clock sends 24 PPQN.</div>
+      <div class="toggle"><span>Send MIDI notes</span><button class="switch on" id="sendNotes" aria-label="Toggle send MIDI notes"></button></div>
+      <div class="micro">Clock input follows external BPM and transport; note input plays JUUM's synth. MIDI Thru is separate and OFF by default.</div>
     </section>
     <section class="panel">
       <h2 class="section-title">Global</h2>
@@ -129,7 +132,7 @@ const state = {
  subCutoff:1600, subRes:1, subAttack:.03, subDecay:.3, subSustain:.5, subRelease:.5, detune:0,
  mainEnabled:true,subEnabled:true,reverbEnabled:true,delayEnabled:true,chorusEnabled:true,phaseBloomEnabled:true,
  reverb:.18, delay:.12, chorus:.12, phaseBloom:.22, effectsVol:.7, arpRate:8, arpOct:2, swing:.08, gate:.65, master:.7, tune:0,
- arp:false, arpMode:"up", playing:false, sendClock:true, midiThru:false, receiveClock:false, sendNotes:true
+ arp:false, arpMode:"up", playing:false, sendClock:true, midiThru:false, receiveClock:false, receiveNotes:false, sendNotes:true
 };
 const fmt = (k,v) => {
  if(k.toLowerCase().includes("vol")||["sustain","subSustain","reverb","delay","chorus","phaseBloom","waveCharacter","swing","gate","master"].includes(k)) return Math.round(v*100)+"%";
@@ -140,7 +143,7 @@ const fmt = (k,v) => {
  if(k==="resonance"||k==="subRes") return Number(v).toFixed(1);
  return Number(v).toFixed(2)+" s";
 };
-let audioCtx=null,masterGain=null,effectsGain=null,wetGain=null,delayWet=null,delayNode=null,chorusWet=null,chorusDelayL=null,chorusDelayR=null,chorusLfo=null,chorusLfoGain=null,phaseBloomWet=null,phaseBloomFilters=[],phaseBloomLfo=null,phaseBloomLfoGain=null,phaseBloomFeedback=null,mainFilters=[],subFilters=[],activeVoices=new Map(),midiAccess=null,midiOutput=null,clockTimer=null,clockTick=0,clockOrigin=0,lastClockTap=0,analyser=null,scopeFrame=0,seqTimer=null,seqStep=0,seqEnabled=Array(16).fill(false),seqNotes=Array(16).fill(null);
+let audioCtx=null,masterGain=null,effectsGain=null,wetGain=null,delayWet=null,delayNode=null,chorusWet=null,chorusDelayL=null,chorusDelayR=null,chorusLfo=null,chorusLfoGain=null,phaseBloomWet=null,phaseBloomFilters=[],phaseBloomLfo=null,phaseBloomLfoGain=null,phaseBloomFeedback=null,mainFilters=[],subFilters=[],activeVoices=new Map(),midiAccess=null,midiInput=null,midiOutput=null,incomingNoteVoices=new Map(),lastIncomingClock=0,incomingClockIntervals=[],externalClockRunning=false,externalClockPulses=0,seqExternalClock=false,clockTimer=null,clockTick=0,clockOrigin=0,lastClockTap=0,analyser=null,scopeFrame=0,seqTimer=null,seqStep=0,seqEnabled=Array(16).fill(false),seqNotes=Array(16).fill(null);
 function setKnob(el,val){
  const k=el.dataset.target,min=+el.dataset.min,max=+el.dataset.max;
  val=Math.max(min,Math.min(max,val));state[k]=val;
@@ -239,7 +242,7 @@ function signaturePeriodicWave(type,character){
  return audioCtx.createPeriodicWave(real,imag,{disableNormalization:false});
 }
 function setSignatureWave(osc,type){if(state.waveCharacter>0.005){osc.setPeriodicWave(signaturePeriodicWave(type,state.waveCharacter))}else{osc.type=type}}
-function noteOn(midi,vel=0.85,duration=null){
+function noteOn(midi,vel=0.85,duration=null,sendMidi=true){
  initAudio();if(!audioCtx)return;if(audioCtx.state==="suspended")audioCtx.resume();
  midi=Math.max(0,Math.min(127,Math.round(midi)));const key=midi+"-"+Math.random().toString(36).slice(2,7),freq=440*Math.pow(2,(midi-69+state.tune/100)/12),now=audioCtx.currentTime;
  const mainOsc=audioCtx.createOscillator(),mainFilter=audioCtx.createBiquadFilter(),mainAmp=audioCtx.createGain();
@@ -251,13 +254,13 @@ function noteOn(midi,vel=0.85,duration=null){
  subAmp.gain.setValueAtTime(.0001,now);subAmp.gain.exponentialRampToValueAtTime(Math.max(.001,state.subVol*vel),now+state.subAttack);subAmp.gain.exponentialRampToValueAtTime(Math.max(.001,state.subVol*vel*state.subSustain),now+state.subAttack+state.subDecay);
  subOsc.connect(subFilter);subFilter.connect(subAmp);if(state.subEnabled){subAmp.connect(window.__juumAudio.dry);if(window.__juumAudio.chorusInput)subAmp.connect(window.__juumAudio.chorusInput)}else subAmp.gain.value=0;subOsc.start(now);subFilters.push(subFilter);
  activeVoices.set(key,{midi,osc:[mainOsc,subOsc],amp:[mainAmp,subAmp],filters:[mainFilter,subFilter],released:false});
- midiNoteOn(midi,Math.round(vel*127));updateActive();return key;
+ if(sendMidi)midiNoteOn(midi,Math.round(vel*127));updateActive();return key;
 }
 function startScope(){if(scopeFrame)return;const canvas=$("waveform"),ctx=canvas.getContext("2d");const draw=()=>{scopeFrame=requestAnimationFrame(draw);const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#0b3850";ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();if(!analyser)return;const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);ctx.strokeStyle="#26dfff";ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<data.length;i++){const x=i/(data.length-1)*w,y=data[i]/255*h;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();$("scopeStatus").textContent=activeVoices.size?"LIVE · "+activeVoices.size+" active voice(s)":"LIVE · audio engine ready"};draw()}
-function noteOff(key){const v=activeVoices.get(key);if(!v||v.released)return;v.released=true;const now=audioCtx.currentTime;
+function noteOff(key,sendMidi=true){const v=activeVoices.get(key);if(!v||v.released)return;v.released=true;const now=audioCtx.currentTime;
  v.amp.forEach((a,i)=>{a.gain.cancelScheduledValues(now);a.gain.setTargetAtTime(.0001,now,i?state.subRelease/4:state.release/4)});
  v.osc.forEach(o=>{try{o.stop(now+Math.max(state.release,state.subRelease)+.12)}catch(e){}});
- midiNoteOff(v.midi);setTimeout(()=>{activeVoices.delete(key);mainFilters=mainFilters.filter(f=>!v.filters.includes(f));subFilters=subFilters.filter(f=>!v.filters.includes(f));updateActive()},Math.max(state.release,state.subRelease)*1000+250);
+ if(sendMidi)midiNoteOff(v.midi);setTimeout(()=>{activeVoices.delete(key);mainFilters=mainFilters.filter(f=>!v.filters.includes(f));subFilters=subFilters.filter(f=>!v.filters.includes(f));updateActive()},Math.max(state.release,state.subRelease)*1000+250);
 }
 function updateActive(){$("activeNotes").textContent="Active notes: "+activeVoices.size}
 function getScale(){return {chromatic:[0,1,2,3,4,5,6,7,8,9,10,11],major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],pentatonic:[0,2,4,7,9],dorian:[0,2,3,5,7,9,10]}[$("scale").value]}
@@ -300,19 +303,57 @@ $("arpToggle").addEventListener("click",()=>state.arp?stopArp():startArp());
 document.querySelectorAll("#arpMode button").forEach(b=>b.addEventListener("click",()=>{state.arpMode=b.dataset.mode;document.querySelectorAll("#arpMode button").forEach(x=>x.classList.toggle("active",x===b));arpIndex=0}));
 $("delayTime").addEventListener("input",e=>{ $("delayTimeVal").textContent=(+e.target.value).toFixed(2)+" s";if(delayNode)delayNode.delayTime.setTargetAtTime(+e.target.value,audioCtx.currentTime,.02)});
 function toggle(id,key){$(id).addEventListener("click",()=>{state[key]=!state[key];$(id).classList.toggle("on",state[key]);if(key==="arp")state[key]?startArp():stopArp()})}
-toggle("sendClock","sendClock");toggle("midiThru","midiThru");toggle("receiveClock","receiveClock");toggle("sendNotes","sendNotes");
+toggle("sendClock","sendClock");toggle("midiThru","midiThru");toggle("receiveClock","receiveClock");toggle("receiveNotes","receiveNotes");toggle("sendNotes","sendNotes");
 function sendClockByte(byte){if(midiOutput&&state.sendClock){try{midiOutput.send([byte])}catch(e){}}}
 function startClock(){if(state.playing)return;state.playing=true;clockTick=0;clockOrigin=performance.now();sendClockByte(0xFA);$("playBtn").classList.add("active");$("playStatus").textContent="MIDI clock running";const tick=()=>{if(!state.playing)return;const bpm=Math.max(30,Math.min(300,+$("bpm").value||120));const interval=60000/(bpm*24);const due=clockOrigin+clockTick*interval;const delay=Math.max(0,due-performance.now());clockTimer=setTimeout(()=>{if(!state.playing)return;sendClockByte(0xF8);clockTick++;$("clockMeter").style.width=((clockTick%24)/24*100)+"%";tick()},delay)};tick()}
 function stopClock(){state.playing=false;clearTimeout(clockTimer);sendClockByte(0xFC);$("playBtn").classList.remove("active");$("clockMeter").style.width="0%";$("playStatus").textContent="MIDI clock stopped"}
 $("playBtn").addEventListener("click",startClock);$("stopBtn").addEventListener("click",stopClock);
+function refreshMidiPorts(){
+ if(!midiAccess)return;
+ const inSelect=$("midiInputSelect"),outSelect=$("midiOutputSelect"),oldIn=inSelect.value,oldOut=outSelect.value;
+ inSelect.innerHTML='<option value="">Select input…</option>';outSelect.innerHTML='<option value="">Select output…</option>';
+ [...midiAccess.inputs.values()].forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.name||"MIDI input";inSelect.appendChild(o)});
+ [...midiAccess.outputs.values()].forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.name||"MIDI output";outSelect.appendChild(o)});
+ if([...inSelect.options].some(o=>o.value===oldIn))inSelect.value=oldIn;else if(inSelect.options.length>1)inSelect.selectedIndex=1;
+ if([...outSelect.options].some(o=>o.value===oldOut))outSelect.value=oldOut;else if(outSelect.options.length>1)outSelect.selectedIndex=1;
+ if(midiInput)midiInput.onmidimessage=null;
+ midiInput=midiAccess.inputs.get(inSelect.value)||null;midiOutput=midiAccess.outputs.get(outSelect.value)||null;
+ if(midiInput)midiInput.onmidimessage=handleMidiMessage;refreshMidiStatus();
+}
+function refreshMidiStatus(){
+ $("midiStatus").textContent=(midiInput?"IN: "+midiInput.name:"No MIDI input")+" · "+(midiOutput?"OUT: "+midiOutput.name:"No MIDI output");
+ $("midiLed").classList.toggle("on",!!(midiInput||midiOutput));$("midiConnect").classList.toggle("active",!!(midiInput||midiOutput));
+}
+function updateIncomingTempo(now){
+ if(lastIncomingClock){const dt=now-lastIncomingClock;if(dt>=2&&dt<=250){incomingClockIntervals.push(dt);if(incomingClockIntervals.length>24)incomingClockIntervals.shift();const avg=incomingClockIntervals.reduce((a,b)=>a+b,0)/incomingClockIntervals.length;const bpm=Math.max(30,Math.min(300,60000/(avg*24)));$("bpm").value=bpm.toFixed(1);$("seqBpm").value=Math.round(bpm);$("playStatus").textContent="External MIDI clock · "+bpm.toFixed(1)+" BPM";}}
+ lastIncomingClock=now;
+}
+function releaseIncomingNote(channel,note){
+ const id=channel+":"+note,keys=incomingNoteVoices.get(id)||[],key=keys.shift();if(key)noteOff(key,false);
+ if(keys.length)incomingNoteVoices.set(id,keys);else incomingNoteVoices.delete(id);
+}
+function handleMidiMessage(e){
+ const d=e.data,status=d[0],n=d[1]||0,v=d[2]||0,kind=status&0xF0,channel=(status&0x0F)+1;
+ if(status===0xF8){if(state.receiveClock){updateIncomingTempo(performance.now());if(externalClockRunning&&seqExternalClock){externalClockPulses++;if(externalClockPulses%6===0)sequencerTick();}}return}
+ if(status===0xFA){if(state.receiveClock){externalClockRunning=true;externalClockPulses=0;seqStep=0;$("playStatus").textContent="External MIDI START";if(seqExternalClock)$("seqStatus").textContent="SYNCED TO EXTERNAL CLOCK"}return}
+ if(status===0xFB){if(state.receiveClock){externalClockRunning=true;$("playStatus").textContent="External MIDI CONTINUE"}return}
+ if(status===0xFC){if(state.receiveClock){externalClockRunning=false;$("playStatus").textContent="External MIDI STOP";$("clockMeter").style.width="0%"}return}
+ if(kind===0x90&&v>0){
+  if(state.receiveNotes){initAudio();if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume();const key=noteOn(n,v/127,null,false);if(key){const id=channel+":"+n,keys=incomingNoteVoices.get(id)||[];keys.push(key);incomingNoteVoices.set(id,keys)}}
+  if(state.midiThru&&midiOutput)try{midiOutput.send([status,n,v])}catch(err){}
+ }else if(kind===0x80||(kind===0x90&&v===0)){
+  if(state.receiveNotes)releaseIncomingNote(channel,n);
+  if(state.midiThru&&midiOutput)try{midiOutput.send([0x80|(channel-1),n,0])}catch(err){}
+ }
+}
+$("midiInputSelect").addEventListener("change",()=>{if(!midiAccess)return;if(midiInput)midiInput.onmidimessage=null;midiInput=midiAccess.inputs.get($("midiInputSelect").value)||null;if(midiInput)midiInput.onmidimessage=handleMidiMessage;refreshMidiStatus()});
+$("midiOutputSelect").addEventListener("change",()=>{if(!midiAccess)return;midiOutput=midiAccess.outputs.get($("midiOutputSelect").value)||null;refreshMidiStatus()});
 $("midiConnect").addEventListener("click",async()=>{
- if(!navigator.requestMIDIAccess){$("midiStatus").textContent="Web MIDI unsupported";return}
- try{midiAccess=await navigator.requestMIDIAccess({sysex:false});const outputs=[...midiAccess.outputs.values()];const inputs=[...midiAccess.inputs.values()];midiOutput=outputs[0]||null;
- $("midiStatus").textContent=midiOutput?"USB MIDI: "+midiOutput.name:"No MIDI output found";$("midiLed").classList.toggle("on",!!midiOutput);$("midiConnect").classList.toggle("active",!!midiOutput);
- inputs.forEach(input=>input.onmidimessage=e=>{const [status,n,v]=e.data;if(status===0xF8&&state.receiveClock){/* incoming clock detected */}else if((status&0xF0)===0x90&&v>0&&state.midiThru&&midiOutput)midiOutput.send([status,n,v]);else if((status&0xF0)===0x80&&state.midiThru&&midiOutput)midiOutput.send([status,n,v])});
- }catch(err){$("midiStatus").textContent="MIDI permission denied or unavailable"}
+ if(!navigator.requestMIDIAccess){$("midiStatus").textContent="Web MIDI unsupported in this app runtime";return}
+ try{midiAccess=await navigator.requestMIDIAccess({sysex:false});refreshMidiPorts();midiAccess.onstatechange=refreshMidiPorts;initAudio();if(audioCtx&&audioCtx.state==="suspended")await audioCtx.resume()}
+ catch(err){$("midiStatus").textContent="MIDI permission denied or unavailable: "+(err.message||"")}
 });
-$("panic").addEventListener("click",()=>{for(const [k] of activeVoices)noteOff(k);if(midiOutput){for(let ch=0;ch<16;ch++)midiOutput.send([0xB0|ch,123,0])}stopClock();stopArp()});
+$("panic").addEventListener("click",()=>{for(const [k] of activeVoices)noteOff(k);incomingNoteVoices.clear();if(midiOutput){for(let ch=0;ch<16;ch++)midiOutput.send([0xB0|ch,123,0])}stopClock();stopArp();sequencerStop()});
 $("bpm").addEventListener("change",e=>{e.target.value=Math.max(30,Math.min(300,+e.target.value||120))});
 $("scale").addEventListener("change",()=>{if(state.arp)refreshArpNotes()});$("root").addEventListener("change",()=>{if(state.arp)refreshArpNotes()});
 
@@ -333,8 +374,8 @@ function randomizeSequencerNotes(){
 }
 $("randomizeNotes").addEventListener("click",randomizeSequencerNotes);
 function sequencerTick(){const buttons=$("steps").children;for(let i=0;i<buttons.length;i++)buttons[i].classList.toggle("playing",i===seqStep);if(seqEnabled[seqStep]){const notes=getChordNotes();const note=seqNotes[seqStep]!==null?seqNotes[seqStep]:(notes.length?notes[Math.floor(seqStep/4)%notes.length]+Math.floor(seqStep/8)*12:null);if(note!==null){const key=noteOn(note,.75);if(key)setTimeout(()=>noteOff(key),Math.max(90,60000/(+$("seqBpm").value||120)*.65))}}seqStep=(seqStep+1)%16;syncJuumHardwareLeds()}
-function sequencerStart(){sequencerStop();const bpm=Math.max(30,Math.min(300,+$("seqBpm").value||120));seqStep=0;sequencerTick();seqTimer=setInterval(sequencerTick,60000/bpm/4);$("seqStatus").textContent="PLAYING · "+bpm+" BPM";$("seqPlay").classList.add("active")}
-function sequencerStop(){if(seqTimer){clearInterval(seqTimer);seqTimer=null}Array.from($("steps").children).forEach(b=>b.classList.remove("playing"));$("seqStatus").textContent="Stopped · 16-step pattern";$("seqPlay").classList.remove("active");syncJuumHardwareLeds()}
+function sequencerStart(){sequencerStop();const bpm=Math.max(30,Math.min(300,+$("seqBpm").value||120));seqStep=0;$("seqPlay").classList.add("active");if(state.receiveClock){seqExternalClock=true;$("seqStatus").textContent="WAITING FOR EXTERNAL MIDI CLOCK"}else{seqExternalClock=false;sequencerTick();seqTimer=setInterval(sequencerTick,60000/bpm/4);$("seqStatus").textContent="PLAYING · "+bpm+" BPM"}}
+function sequencerStop(){if(seqTimer){clearInterval(seqTimer);seqTimer=null}seqExternalClock=false;Array.from($("steps").children).forEach(b=>b.classList.remove("playing"));$("seqStatus").textContent="Stopped · 16-step pattern";$("seqPlay").classList.remove("active");syncJuumHardwareLeds()}
 $("seqPlay").addEventListener("click",sequencerStart);$("seqStop").addEventListener("click",sequencerStop);stepsRender();
 
 function setSwitch(id,key,onChange){const el=$(id);if(!el)return;const apply=on=>{state[key]=on;el.classList.toggle("on",on);el.setAttribute("aria-pressed",String(on));if(onChange)onChange(on)};apply(state[key]);el.addEventListener("click",()=>apply(!state[key]));}
