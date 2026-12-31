@@ -24,9 +24,14 @@ function createWindow() {
 
   // Allow JUUM's Web Serial bridge to choose a connected USB serial device.
   const ses = win.webContents.session;
-  ses.setPermissionCheckHandler((_contents, permission) => permission === "serial" || permission === "midi");
+  // Chromium/Electron reports Web MIDI permission as "midiSysex".
+  // JUUM requests ordinary MIDI access with sysex:false, so allow MIDI but
+  // do not grant System Exclusive access unless explicitly requested later.
+  ses.setPermissionCheckHandler((_contents, permission) =>
+    permission === "serial" || permission === "midi" || permission === "midiSysex"
+  );
   ses.setPermissionRequestHandler((_contents, permission, callback) => {
-    callback(permission === "serial" || permission === "midi");
+    callback(permission === "serial" || permission === "midi" || permission === "midiSysex");
   });
   ses.setDevicePermissionHandler(details => details.deviceType === "serial");
   ses.on("select-serial-port", (event, _contents, deviceList, callback) => {
