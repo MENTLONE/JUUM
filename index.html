@@ -316,6 +316,7 @@ function refreshMidiPorts(){
  [...midiAccess.outputs.values()].forEach(p=>{const o=document.createElement("option");o.value=p.id;o.textContent=p.name||"MIDI output";outSelect.appendChild(o)});
  if([...inSelect.options].some(o=>o.value===oldIn))inSelect.value=oldIn;else if(inSelect.options.length>1)inSelect.selectedIndex=1;
  if([...outSelect.options].some(o=>o.value===oldOut))outSelect.value=oldOut;else if(outSelect.options.length>1)outSelect.selectedIndex=1;
+ if(midiInput)midiInput.onmidimessage=null;
  midiInput=midiAccess.inputs.get(inSelect.value)||null;midiOutput=midiAccess.outputs.get(outSelect.value)||null;
  if(midiInput)midiInput.onmidimessage=handleMidiMessage;refreshMidiStatus();
 }
@@ -345,7 +346,7 @@ function handleMidiMessage(e){
   if(state.midiThru&&midiOutput)try{midiOutput.send([0x80|(channel-1),n,0])}catch(err){}
  }
 }
-$("midiInputSelect").addEventListener("change",()=>{if(!midiAccess)return;midiInput=midiAccess.inputs.get($("midiInputSelect").value)||null;if(midiInput)midiInput.onmidimessage=handleMidiMessage;refreshMidiStatus()});
+$("midiInputSelect").addEventListener("change",()=>{if(!midiAccess)return;if(midiInput)midiInput.onmidimessage=null;midiInput=midiAccess.inputs.get($("midiInputSelect").value)||null;if(midiInput)midiInput.onmidimessage=handleMidiMessage;refreshMidiStatus()});
 $("midiOutputSelect").addEventListener("change",()=>{if(!midiAccess)return;midiOutput=midiAccess.outputs.get($("midiOutputSelect").value)||null;refreshMidiStatus()});
 $("midiConnect").addEventListener("click",async()=>{
  if(!navigator.requestMIDIAccess){$("midiStatus").textContent="Web MIDI unsupported in this app runtime";return}
