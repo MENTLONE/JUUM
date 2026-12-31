@@ -24,7 +24,10 @@ function createWindow() {
 
   // Allow JUUM's Web Serial bridge to choose a connected USB serial device.
   const ses = win.webContents.session;
-  ses.setPermissionCheckHandler((_contents, permission) => permission === "serial");
+  ses.setPermissionCheckHandler((_contents, permission) => permission === "serial" || permission === "midi");
+  ses.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === "serial" || permission === "midi");
+  });
   ses.setDevicePermissionHandler(details => details.deviceType === "serial");
   ses.on("select-serial-port", (event, _contents, deviceList, callback) => {
     event.preventDefault();
